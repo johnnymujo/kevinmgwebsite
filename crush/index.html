@@ -7,18 +7,24 @@
 <style>
   html,body{margin:0;height:100%;background:#1b1b1d;font-family:system-ui,sans-serif;color:#eee}
   #wrap{position:relative;width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center}
-  #book{position:absolute;left:0;right:0;top:0;bottom:56px;overflow:hidden}
+  #stage{position:absolute;overflow:hidden}
+  #book{width:100%;height:100%}
   .page img{width:100%;height:100%;display:block;object-fit:cover;user-select:none;-webkit-user-drag:none}
   .page{background:#fff}
   #bar{position:absolute;bottom:0;left:0;right:0;height:56px;box-sizing:border-box;justify-content:center;z-index:5;display:flex;gap:12px;align-items:center;padding:10px;font-size:14px}
-  #bar button{background:#333;color:#eee;border:0;border-radius:6px;padding:8px 14px;font-size:16px;cursor:pointer}
+  #bar button{background:#333;color:#eee;border:0;border-radius:6px;padding:8px 30px;font-size:16px;cursor:pointer}
+  #bar button{min-width:84px}
+  #bar #next{background:#ffd400;color:#111}
+  #bar #next:hover{background:#ffe34d}
   #bar button:hover{background:#555}
+  #bar #next:hover{background:#ffe34d}
+  .stf__wrapper{transition:transform .5s ease}
   #bar button:focus-visible{outline:2px solid #fff}
 </style>
 </head>
 <body>
 <div id="wrap">
-  <div id="book" aria-label="CRUSH zine flipbook"></div>
+  <div id="stage"><div id="book" aria-label="CRUSH zine flipbook"></div></div>
   <div id="bar">
     <button id="prev" aria-label="Previous page">&larr;</button>
     <span id="count"></span>
@@ -30,7 +36,15 @@
 <script>
 (function(){
   var N = 16, W = 1000, H = Math.round(1000 * 595.276 / 419.528);
-  var holder = document.getElementById('book');
+  var stage = document.getElementById('stage'), holder = document.getElementById('book'), R = H / W, BAR = 56, MINW = 240;
+  function fit(){
+    var aw = window.innerWidth, ah = window.innerHeight - BAR, bw, bh;
+    if (aw >= 2 * MINW * 1.0 + 1) { bh = Math.min(ah, aw / 2 * R); bw = bh / R * 2; }
+    else { bw = Math.min(aw, ah / R); bh = bw * R; }
+    stage.style.width = bw + 'px'; stage.style.height = bh + 'px';
+    stage.style.left = (aw - bw) / 2 + 'px'; stage.style.top = (ah - bh) / 2 + 'px';
+  }
+  fit();
   var pages = [];
   for (var i = 1; i <= N; i++) {
     var d = document.createElement('div'); d.className = 'page';
@@ -48,7 +62,20 @@
   pf.loadFromHTML(pages);
   var count = document.getElementById('count');
   function upd(){ var p = pf.getCurrentPageIndex() + 1; count.textContent = p + ' / ' + N; }
-  pf.on('flip', upd); upd();
+  // Center the lone cover / back cover instead of leaving an empty half
+  var wrapper = holder.querySelector('.stf__block') || holder.firstChild;
+  function recenter(){
+    var i = pf.getCurrentPageIndex(), x = 0;
+    if (pf.getOrientation() === 'landscape') {
+      if (i === 0) x = -25; else if (i >= N - 1) x = 25;
+    }
+    holder.firstChild.style.transform = 'translateX(' + x + '%)';
+  }
+  pf.on('flip', function(){ upd(); recenter(); });
+  pf.on('changeState', function(e){ if (e.data === 'flipping' || e.data === 'user_fold') holder.firstChild.style.transform = 'translateX(0)'; else if (e.data === 'read') recenter(); });
+  pf.on('changeOrientation', recenter);
+  window.addEventListener('resize', function(){ fit(); pf.update(); setTimeout(recenter, 50); });
+  upd(); recenter();
   document.getElementById('prev').onclick = function(){ pf.flipPrev(); };
   document.getElementById('next').onclick = function(){ pf.flipNext(); };
   document.getElementById('full').onclick = function(){
