@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CRUSH – a zine by Kevin Gibbs</title>
+<style>
+  html,body{margin:0;height:100%;background:#1b1b1d;font-family:system-ui,sans-serif;color:#eee}
+  #wrap{position:relative;width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center}
+  #book{position:absolute;left:0;right:0;top:0;bottom:56px;overflow:hidden}
+  .page img{width:100%;height:100%;display:block;object-fit:cover;user-select:none;-webkit-user-drag:none}
+  .page{background:#fff}
+  #bar{position:absolute;bottom:0;left:0;right:0;height:56px;box-sizing:border-box;justify-content:center;z-index:5;display:flex;gap:12px;align-items:center;padding:10px;font-size:14px}
+  #bar button{background:#333;color:#eee;border:0;border-radius:6px;padding:8px 14px;font-size:16px;cursor:pointer}
+  #bar button:hover{background:#555}
+  #bar button:focus-visible{outline:2px solid #fff}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="book" aria-label="CRUSH zine flipbook"></div>
+  <div id="bar">
+    <button id="prev" aria-label="Previous page">&larr;</button>
+    <span id="count"></span>
+    <button id="next" aria-label="Next page">&rarr;</button>
+    <button id="full" aria-label="Fullscreen">&#x26F6;</button>
+  </div>
+</div>
+<script src="page-flip.browser.js"></script>
+<script>
+(function(){
+  var N = 16, W = 1000, H = Math.round(1000 * 595.276 / 419.528);
+  var holder = document.getElementById('book');
+  var pages = [];
+  for (var i = 1; i <= N; i++) {
+    var d = document.createElement('div'); d.className = 'page';
+    if (i === 1 || i === N) d.setAttribute('data-density', 'hard');
+    var im = new Image(); im.src = 'pages/page-' + (i < 10 ? '0' : '') + i + '.jpg';
+    im.alt = 'Zine page ' + i; im.draggable = false; im.loading = i < 5 ? 'eager' : 'lazy';
+    d.appendChild(im); holder.appendChild(d); pages.push(d);
+  }
+  var pf = new St.PageFlip(holder, {
+    width: W, height: H, size: 'stretch',
+    minWidth: 240, maxWidth: 1000, minHeight: 340, maxHeight: 1420,
+    showCover: true, maxShadowOpacity: 0.5, mobileScrollSupport: false,
+    usePortrait: true, flippingTime: 800
+  });
+  pf.loadFromHTML(pages);
+  var count = document.getElementById('count');
+  function upd(){ var p = pf.getCurrentPageIndex() + 1; count.textContent = p + ' / ' + N; }
+  pf.on('flip', upd); upd();
+  document.getElementById('prev').onclick = function(){ pf.flipPrev(); };
+  document.getElementById('next').onclick = function(){ pf.flipNext(); };
+  document.getElementById('full').onclick = function(){
+    var e = document.documentElement;
+    document.fullscreenElement ? document.exitFullscreen() : e.requestFullscreen && e.requestFullscreen();
+  };
+  document.addEventListener('keydown', function(e){
+    if (e.key === 'ArrowLeft') pf.flipPrev();
+    if (e.key === 'ArrowRight') pf.flipNext();
+  });
+})();
+</script>
+</body>
+</html>
