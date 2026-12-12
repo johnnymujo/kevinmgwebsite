@@ -43,10 +43,22 @@ pdfjs.GlobalWorkerOptions.workerSrc = './pdf.worker.min.mjs';
    &cover=auto|yes|no    treat first/last PDF page as lone covers
    &spreads=auto|no      split two-page-wide PDF pages into single pages
    &quality=1000         width in px of each rendered page (default 1000)
+   &debug=1              show a diagnostics panel (frame size, layout, decoder warnings)
    &layout=auto|spread|single   force two-page spreads or one page at a time (default auto:
                          spreads when the frame is wider than ~480px)
 ---------------------------------------------------------------------- */
 const q = new URLSearchParams(location.search);
+const dbgLines = [];
+function dbg(t) { dbgLines.push(t); const el = document.getElementById('dbg'); if (el) el.textContent = dbgLines.slice(-14).join('\n'); }
+if (q.get('debug')) {
+  const el = document.createElement('pre'); el.id = 'dbg';
+  el.style.cssText = 'position:absolute;top:0;left:0;margin:0;padding:6px 8px;max-width:100%;box-sizing:border-box;background:rgba(0,0,0,.8);color:#9f9;font:11px/1.35 monospace;z-index:99;white-space:pre-wrap;pointer-events:none';
+  document.body.appendChild(el);
+  for (const k of ['warn', 'error']) { const o = console[k].bind(console); console[k] = (...a) => { dbg(k + ': ' + a.join(' ').slice(0, 160)); o(...a); }; }
+  addEventListener('error', e => dbg('error: ' + e.message));
+  addEventListener('unhandledrejection', e => dbg('rejection: ' + (e.reason && e.reason.message || e.reason)));
+  dbg('pdf.js ' + pdfjs.version + ' | window ' + innerWidth + 'x' + innerHeight);
+}
 const msg = document.getElementById('msg');
 const fail = t => { msg.textContent = t; msg.style.display = 'flex'; };
 const hex = v => /^[0-9a-f]{3,8}$/i.test(v || '') ? '#' + v : null;
@@ -93,6 +105,7 @@ const N = urls.length;
 const firstLone = lone[0], lastLone = lone[N - 1];
 const showCover = coverMode === 'yes' ? true : coverMode === 'no' ? false : (firstLone && N > 2);
 const lastAlone = showCover ? N % 2 === 0 : N % 2 === 1;
+dbg('pages in PDF: ' + doc.numPages + ' -> book pages: ' + N + ' | cover: ' + (firstLone ? 'single' : 'spread') + ' | wasm: ' + new URL('./wasm/', location.href).href);
 
 // Aspect ratio from first image
 const probe = await new Promise(r => { const im = new Image(); im.onload = () => r(im); im.src = urls[0]; });
@@ -137,6 +150,7 @@ document.getElementById('next').onclick = () => pf.flipNext();
 document.getElementById('full').onclick = () => { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.(); };
 addEventListener('keydown', e => { if (e.key === 'ArrowLeft') pf.flipPrev(); if (e.key === 'ArrowRight') pf.flipNext(); });
 upd(); recenter(); msg.style.display = 'none';
+dbg('layout: ' + pf.getOrientation() + ' | frame ' + stage.offsetWidth + 'x' + stage.offsetHeight + ' | showCover ' + showCover);
 </script>
 </body>
 </html>
