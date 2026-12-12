@@ -15,6 +15,7 @@ One viewer for any zine/PDF. Upload a PDF to `flipbook/pdfs/`, then embed:
 | `bg=` / `accent=` | Background / next-button color, hex without `#` (e.g. `accent=ff6600`) |
 | `cover=auto\|yes\|no` | Treat first and last PDF pages as lone covers (default auto) |
 | `spreads=auto\|no` | Auto-split two-page-wide PDF pages into single pages (default auto) |
+| `layout=auto\|spread\|single` | Force two-page spreads or one page at a time. Default `auto` shows spreads only when the frame is wider than ~480px. |
 | `quality=` | Rendered page width in px, 400–2000 (default 1000) |
 
 Works with PDFs of single pages, spreads, or both (a single-width cover followed by spreads, like CRUSH).

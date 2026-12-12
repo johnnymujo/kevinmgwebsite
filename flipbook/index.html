@@ -43,6 +43,8 @@ pdfjs.GlobalWorkerOptions.workerSrc = './pdf.worker.min.mjs';
    &cover=auto|yes|no    treat first/last PDF page as lone covers
    &spreads=auto|no      split two-page-wide PDF pages into single pages
    &quality=1000         width in px of each rendered page (default 1000)
+   &layout=auto|spread|single   force two-page spreads or one page at a time (default auto:
+                         spreads when the frame is wider than ~480px)
 ---------------------------------------------------------------------- */
 const q = new URLSearchParams(location.search);
 const msg = document.getElementById('msg');
@@ -54,10 +56,12 @@ if (q.get('title')) document.title = q.get('title');
 const pdfUrl = q.get('pdf');
 if (!pdfUrl) { fail('No PDF specified. Add ?pdf=path/to/file.pdf to the URL.'); throw 0; }
 const spreadsMode = q.get('spreads') || 'auto', coverMode = q.get('cover') || 'auto';
+const layoutMode = q.get('layout') || 'auto';
+let MINW = layoutMode === 'spread' ? 60 : 240;
 const TARGET_W = Math.min(2000, Math.max(400, +q.get('quality') || 1000));
 
 let doc;
-try { doc = await pdfjs.getDocument({ url: pdfUrl }).promise; }
+try { doc = await pdfjs.getDocument({ url: pdfUrl, wasmUrl: './wasm/', standardFontDataUrl: './standard_fonts/' }).promise; }
 catch (e) { fail('Could not load the PDF. Check the file path (and, for another website, that it allows cross-origin access).'); throw e; }
 
 // Measure pages: a "single" page is the narrowest width; ~2x wide pages are spreads.
@@ -97,11 +101,13 @@ const W = probe.naturalWidth, H = probe.naturalHeight, R = H / W;
 const stage = document.getElementById('stage'), holder = document.getElementById('book');
 function fit() {
   const aw = innerWidth, ah = innerHeight - 56; let bw, bh;
-  if (aw >= 481) { bh = Math.min(ah, aw / 2 * R); bw = bh / R * 2; } else { bw = Math.min(aw, ah / R); bh = bw * R; }
+  const twoUp = layoutMode === 'single' ? false : (layoutMode === 'spread' ? true : aw >= 481);
+  if (twoUp) { bh = Math.min(ah, aw / 2 * R); bw = bh / R * 2; } else { bw = Math.min(aw, ah / R); bh = bw * R; }
   stage.style.width = bw + 'px'; stage.style.height = bh + 'px';
   stage.style.left = (aw - bw) / 2 + 'px'; stage.style.top = (ah - bh) / 2 + 'px';
 }
 fit();
+if (layoutMode === 'single') MINW = Math.max(60, Math.round(stage.offsetWidth * 0.75)); // forces one-page mode
 
 const pages = urls.map((u, i) => {
   const d = document.createElement('div'); d.className = 'page';
@@ -110,8 +116,8 @@ const pages = urls.map((u, i) => {
   d.appendChild(im); holder.appendChild(d); return d;
 });
 const pf = new St.PageFlip(holder, {
-  width: W, height: H, size: 'stretch', minWidth: 240, maxWidth: 2000, minHeight: 340, maxHeight: 3000,
-  showCover, maxShadowOpacity: .5, mobileScrollSupport: false, usePortrait: true, flippingTime: 800
+  width: W, height: H, size: 'stretch', minWidth: MINW, maxWidth: 2000, minHeight: 340, maxHeight: 3000,
+  showCover, maxShadowOpacity: .5, mobileScrollSupport: false, usePortrait: layoutMode !== 'spread', flippingTime: 800
 });
 pf.loadFromHTML(pages);
 
