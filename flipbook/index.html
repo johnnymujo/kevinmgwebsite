@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flipbook</title>
+<style>
+  :root{--bg:#1b1b1d;--accent:#ffd400}
+  html,body{margin:0;height:100%;background:var(--bg);font-family:system-ui,sans-serif;color:#eee;overflow:hidden}
+  #stage{position:absolute;overflow:hidden}
+  #book{width:100%;height:100%}
+  .stf__wrapper{transition:transform .5s ease}
+  .page{background:#fff}
+  .page img{width:100%;height:100%;display:block;object-fit:cover;user-select:none;-webkit-user-drag:none}
+  #bar{position:absolute;bottom:0;left:0;right:0;height:56px;box-sizing:border-box;display:flex;justify-content:center;gap:12px;align-items:center;font-size:14px;z-index:5}
+  #bar button{background:#333;color:#eee;border:0;border-radius:6px;padding:8px 30px;min-width:84px;font-size:16px;cursor:pointer}
+  #bar button:hover{background:#555}
+  #bar #next{background:var(--accent);color:#111}
+  #bar #next:hover{filter:brightness(1.12)}
+  #bar button:focus-visible{outline:2px solid #fff}
+  #msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;font-size:16px;z-index:10;background:var(--bg)}
+</style>
+</head>
+<body>
+<div id="msg">Loading…</div>
+<div id="stage"><div id="book" aria-label="Flipbook"></div></div>
+<div id="bar">
+  <button id="prev" aria-label="Previous page">&larr;</button>
+  <span id="count"></span>
+  <button id="next" aria-label="Next page">&rarr;</button>
+  <button id="full" aria-label="Fullscreen">&#x26F6;</button>
+</div>
+<script src="page-flip.browser.js"></script>
+<script type="module">
+import * as pdfjs from './pdf.min.mjs';
+pdfjs.GlobalWorkerOptions.workerSrc = './pdf.worker.min.mjs';
+
+/* ---- Options (all via the URL) -------------------------------------
+   ?pdf=pdfs/crush.pdf   PDF to show (relative path or full URL; required)
+   &title=My%20Zine      page/tab title
+   &bg=ffffff            background color (hex, no #)
+   &accent=ff6600        color of the "next" button (hex, no #)
+   &cover=auto|yes|no    treat first/last PDF page as lone covers
+   &spreads=auto|no      split two-page-wide PDF pages into single pages
+   &quality=1000         width in px of each rendered page (default 1000)
+---------------------------------------------------------------------- */
+const q = new URLSearchParams(location.search);
+const msg = document.getElementById('msg');
+const fail = t => { msg.textContent = t; msg.style.display = 'flex'; };
+const hex = v => /^[0-9a-f]{3,8}$/i.test(v || '') ? '#' + v : null;
+if (hex(q.get('bg'))) document.documentElement.style.setProperty('--bg', hex(q.get('bg')));
+if (hex(q.get('accent'))) document.documentElement.style.setProperty('--accent', hex(q.get('accent')));
+if (q.get('title')) document.title = q.get('title');
+const pdfUrl = q.get('pdf');
+if (!pdfUrl) { fail('No PDF specified. Add ?pdf=path/to/file.pdf to the URL.'); throw 0; }
+const spreadsMode = q.get('spreads') || 'auto', coverMode = q.get('cover') || 'auto';
+const TARGET_W = Math.min(2000, Math.max(400, +q.get('quality') || 1000));
+
+let doc;
+try { doc = await pdfjs.getDocument({ url: pdfUrl }).promise; }
+catch (e) { fail('Could not load the PDF. Check the file path (and, for another website, that it allows cross-origin access).'); throw e; }
+
+// Measure pages: a "single" page is the narrowest width; ~2x wide pages are spreads.
+const vps = [];
+for (let i = 1; i <= doc.numPages; i++) vps.push((await doc.getPage(i)).getViewport({ scale: 1 }));
+const singleW = Math.min(...vps.map(v => v.width));
+const isSpread = v => spreadsMode !== 'no' && v.width > singleW * 1.6;
+const scale = TARGET_W / singleW;
+
+const urls = [];       // one image URL per book page
+const lone = [];       // true when the PDF page was a single (cover-like)
+for (let i = 1; i <= doc.numPages; i++) {
+  msg.textContent = 'Preparing page ' + i + ' of ' + doc.numPages + '…';
+  const page = await doc.getPage(i), vp = page.getViewport({ scale });
+  const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+  const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+  await page.render({ canvasContext: ctx, viewport: vp }).promise;
+  const toUrl = cv => new Promise(r => cv.toBlob(b => r(URL.createObjectURL(b)), 'image/jpeg', 0.86));
+  if (isSpread(vps[i - 1])) {
+    const hw = Math.floor(c.width / 2);
+    for (const sx of [0, hw]) {
+      const h = document.createElement('canvas'); h.width = hw; h.height = c.height;
+      h.getContext('2d').drawImage(c, sx, 0, hw, c.height, 0, 0, hw, c.height);
+      urls.push(await toUrl(h)); lone.push(false);
+    }
+  } else { urls.push(await toUrl(c)); lone.push(true); }
+}
+const N = urls.length;
+const firstLone = lone[0], lastLone = lone[N - 1];
+const showCover = coverMode === 'yes' ? true : coverMode === 'no' ? false : (firstLone && N > 2);
+const lastAlone = showCover ? N % 2 === 0 : N % 2 === 1;
+
+// Aspect ratio from first image
+const probe = await new Promise(r => { const im = new Image(); im.onload = () => r(im); im.src = urls[0]; });
+const W = probe.naturalWidth, H = probe.naturalHeight, R = H / W;
+
+const stage = document.getElementById('stage'), holder = document.getElementById('book');
+function fit() {
+  const aw = innerWidth, ah = innerHeight - 56; let bw, bh;
+  if (aw >= 481) { bh = Math.min(ah, aw / 2 * R); bw = bh / R * 2; } else { bw = Math.min(aw, ah / R); bh = bw * R; }
+  stage.style.width = bw + 'px'; stage.style.height = bh + 'px';
+  stage.style.left = (aw - bw) / 2 + 'px'; stage.style.top = (ah - bh) / 2 + 'px';
+}
+fit();
+
+const pages = urls.map((u, i) => {
+  const d = document.createElement('div'); d.className = 'page';
+  if (i === 0 || i === N - 1) d.setAttribute('data-density', 'hard');
+  const im = new Image(); im.src = u; im.alt = 'Page ' + (i + 1); im.draggable = false;
+  d.appendChild(im); holder.appendChild(d); return d;
+});
+const pf = new St.PageFlip(holder, {
+  width: W, height: H, size: 'stretch', minWidth: 240, maxWidth: 2000, minHeight: 340, maxHeight: 3000,
+  showCover, maxShadowOpacity: .5, mobileScrollSupport: false, usePortrait: true, flippingTime: 800
+});
+pf.loadFromHTML(pages);
+
+const count = document.getElementById('count');
+const upd = () => { count.textContent = (pf.getCurrentPageIndex() + 1) + ' / ' + N; };
+function recenter() {
+  const i = pf.getCurrentPageIndex(); let x = 0;
+  if (pf.getOrientation() === 'landscape') { if (showCover && i === 0) x = -25; else if (lastAlone && i >= N - 1) x = 25; }
+  holder.firstChild.style.transform = 'translateX(' + x + '%)';
+}
+pf.on('flip', () => { upd(); recenter(); });
+pf.on('changeState', e => { if (e.data === 'flipping' || e.data === 'user_fold') holder.firstChild.style.transform = 'translateX(0)'; else if (e.data === 'read') recenter(); });
+pf.on('changeOrientation', recenter);
+addEventListener('resize', () => { fit(); pf.update(); setTimeout(recenter, 50); });
+document.getElementById('prev').onclick = () => pf.flipPrev();
+document.getElementById('next').onclick = () => pf.flipNext();
+document.getElementById('full').onclick = () => { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.(); };
+addEventListener('keydown', e => { if (e.key === 'ArrowLeft') pf.flipPrev(); if (e.key === 'ArrowRight') pf.flipNext(); });
+upd(); recenter(); msg.style.display = 'none';
+</script>
+</body>
+</html>
